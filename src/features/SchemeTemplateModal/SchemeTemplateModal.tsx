@@ -10,6 +10,10 @@ import {SchemeControl} from '@components/SchemeControl';
 import {ClickedElementType} from '@features/SchemeRenderer';
 import {colors} from '@utils/const/colors';
 import {getTextColor} from '@utils/getTextColor';
+import {
+  DIMMED_SECTOR_OPACITY,
+  sectorFilterState,
+} from '@utils/priceFilter';
 import {setGroupColor, setSchemeColors} from '@utils/setSchemeColors';
 import {useAtomValue, useSetAtom} from 'jotai';
 import {ReactNode, useCallback, useMemo, useRef} from 'react';
@@ -126,7 +130,16 @@ export const SchemeTemplateModal = ({
             const isFull = areaScheme.quantity !== null && soldCount >= areaScheme.quantity;
 
             if (!isFull) {
-              setGroupColor(elItem, 'default', 'sector', areaScheme.color);
+              /** Зона другой цены гаснет, как и на плане зала. */
+              const filteredOut =
+                !!selectedSeatPrice && selectedSeatPrice.color !== areaScheme.color;
+
+              setGroupColor(
+                elItem,
+                filteredOut ? 'without-color' : 'default',
+                'sector',
+                areaScheme.color,
+              );
               return;
             }
             
@@ -134,23 +147,21 @@ export const SchemeTemplateModal = ({
           } else {
             const existSector = sessionOrder?.scheme?.sectors?.find(item => item.sectorId === elItem.id);
             const allSeatsInSector = sessionOrder?.scheme?.seats?.filter(seat => seat.schemeSectorId === existSector?.id) || [];
-            
-            const hasAvailableSeats = allSeatsInSector.some(seat => {
-              const key = seat.schemeSectorId ? `${seat.schemeSectorId}-${seat.htmlId}` : seat.htmlId;
-              return !orderSchemes.orderItems.has(key);
-            });
+            /** Тот же фильтр цены, что и на плане зала. */
+            const state = existSector
+              ? sectorFilterState(allSeatsInSector, orderSchemes.orderItems, selectedSeatPrice?.color)
+              : 'disabled';
 
-            if (hasAvailableSeats) {
-              setGroupColor(elItem, 'default', 'sector');
-              return;
+            if (elItem instanceof SVGElement) {
+              elItem.style.opacity = state === 'dimmed' ? DIMMED_SECTOR_OPACITY : '';
             }
-            
-            setGroupColor(elItem, 'disabled', 'sector');
+
+            setGroupColor(elItem, state === 'disabled' ? 'disabled' : 'default', 'sector');
           }
         });
       }
     },
-    [colors.grey, orderSchemes.areas, orderSchemes.orderItems, orderSchemes.orderItemsCount, sessionOrder?.scheme?.seats, sessionOrder?.scheme?.sectors],
+    [orderSchemes.areas, orderSchemes.orderItems, orderSchemes.orderItemsCount, selectedSeatPrice, sessionOrder?.scheme?.seats, sessionOrder?.scheme?.sectors],
   );
 
   return (

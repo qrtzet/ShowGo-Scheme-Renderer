@@ -1,56 +1,36 @@
 import {atom} from 'jotai';
 
+import {selectedSectorAtom} from '@atoms/scheme/sector.atoms';
 import {
   sessionOrderAtom,
   sessionOrderSchemesAtom,
 } from '@atoms/session/sessionOrder.atoms';
+import {collectPrices, PriceOption} from '@utils/priceFilter';
 
-export type SeatPrice = {
-  color: string;
-  price: number;
-};
+export type SeatPrice = PriceOption;
 
 export const selectedSeatPriceAtom = atom<SeatPrice | null>(null);
 
+/**
+ * Цены для фильтра. Пересчитываются при открытии сектора: в секторе — только
+ * его свободные цены, на общем плане — всё, что ещё продаётся в зале.
+ * Проданное не показываем: чип, после которого все места серые, выглядит
+ * как поломка.
+ */
 export const seatPricesAtoms = atom(async (get): Promise<SeatPrice[]> => {
   const sessionOrder = await get(sessionOrderAtom);
-  const sessionOrderScheme = await get(sessionOrderSchemesAtom);
+  const orderSchemes = await get(sessionOrderSchemesAtom);
+  const selectedSector = get(selectedSectorAtom);
 
-  if (sessionOrder?.scheme) {
-    const uniqueColors = new Set<string>();
-
-    const areasWithPrices = sessionOrder.scheme.areas.map(area => {
-      if (!uniqueColors.has(area.color)) {
-        uniqueColors.add(area.color);
-
-        return {color: area.color, price: area.price};
-      }
-
-      return null;
-    });
-
-    const seatsWithPrices = sessionOrder.scheme.seats.map(
-      (seat): SeatPrice | null => {
-        const isEnabled = !sessionOrder.scheme?.sectors?.length
-          ? !sessionOrderScheme?.orderItems?.has(seat.htmlId)
-          : true;
-
-        if (!uniqueColors.has(seat.color) && isEnabled) {
-          uniqueColors.add(seat.color);
-
-          return {color: seat.color, price: seat.price};
-        }
-
-        return null;
-      },
-    );
-
-    const allWithPrices = areasWithPrices
-      .concat(seatsWithPrices)
-      .filter(Boolean) as SeatPrice[];
-
-    return allWithPrices.sort((a, b) => a.price - b.price);
+  if (!sessionOrder?.scheme) {
+    return [];
   }
 
-  return [];
+  return collectPrices({
+    seats: sessionOrder.scheme.seats || [],
+    areas: sessionOrder.scheme.areas || [],
+    orderItems: orderSchemes.orderItems,
+    orderItemsCount: orderSchemes.orderItemsCount,
+    sectorId: sessionOrder.scheme.sectors?.length ? selectedSector?.id : null,
+  });
 });

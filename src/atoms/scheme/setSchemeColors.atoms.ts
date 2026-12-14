@@ -1,9 +1,16 @@
 import {ticketsInCartAtom} from '@atoms/cart';
-import {selectedSeatPriceAtom} from '@atoms/scheme/seatPrices.atoms';
+import {
+  seatPricesAtoms,
+  selectedSeatPriceAtom,
+} from '@atoms/scheme/seatPrices.atoms';
 import {sessionOrderAtom, sessionOrderItemsAtom, sessionOrderSchemesAtom} from '@atoms/session';
 import {themeAtom} from '@atoms/theme';
 import {colors} from '@utils/const/colors';
 import {getSpecificSchemeSeats} from '@utils/getSpecificSchemeSeats';
+import {
+  DIMMED_SECTOR_OPACITY,
+  sectorFilterState,
+} from '@utils/priceFilter';
 import {
   setGroupColor,
   setGroupsColor,
@@ -23,7 +30,21 @@ export const setSchemeColorsAtom = atom(
 
     const orderSchemes = await get(sessionOrderSchemesAtom);
     const sessionOrder = await get(sessionOrderAtom);
-    const selectedSeatPrice = get(selectedSeatPriceAtom);
+    /**
+     * Выбранная цена могла остаться от другого сектора или распродаться.
+     * Такую сбрасываем: иначе все места погасли бы, а чипа, который это
+     * объясняет, на экране уже нет.
+     */
+    const seatPrices = await get(seatPricesAtoms);
+    let selectedSeatPrice = get(selectedSeatPriceAtom);
+
+    if (
+      selectedSeatPrice &&
+      !seatPrices.some(price => price.color === selectedSeatPrice?.color)
+    ) {
+      set(selectedSeatPriceAtom, null);
+      selectedSeatPrice = null;
+    }
     const orderItemsR = await get(sessionOrderItemsAtom);
     const ticketsInCart = get(ticketsInCartAtom);
     const theme = get(themeAtom);
@@ -104,23 +125,25 @@ export const setSchemeColorsAtom = atom(
       ?.querySelector('#sectors')
       ?.querySelectorAll('[id^="sector_"]');
 
+    /**
+     * Сектора на плане. С выбранной ценой сектор без свободных мест этой
+     * цены приглушается, но остаётся открываемым: до этого фильтр на
+     * секторах не делал ничего, и казалось, что он не работает.
+     */
     Array.from(sectorElements || []).forEach(elItem => {
       const existSector = sessionOrder?.scheme?.sectors?.find(item => item.sectorId === elItem.id)
-      if (existSector) {
-        const allSeatsInSector = sessionOrder?.scheme?.seats?.filter(seat => seat.schemeSectorId === existSector.id) || [];
-        
-        const hasAvailableSeats = allSeatsInSector.some(seat => {
-          const key = seat.schemeSectorId ? `${seat.schemeSectorId}-${seat.htmlId}` : seat.htmlId;
-          return !orderItems.has(key);
-        });
+      const allSeatsInSector = existSector
+        ? sessionOrder?.scheme?.seats?.filter(seat => seat.schemeSectorId === existSector.id) || []
+        : [];
+      const state = existSector
+        ? sectorFilterState(allSeatsInSector, orderItems, selectedSeatPrice?.color)
+        : 'disabled';
 
-        if (hasAvailableSeats) {
-        setGroupColor(elItem, 'default', 'sector');
-          return;
-        }
+      if (elItem instanceof SVGElement) {
+        elItem.style.opacity = state === 'dimmed' ? DIMMED_SECTOR_OPACITY : '';
       }
 
-      setGroupColor(elItem, 'disabled', 'sector');
+      setGroupColor(elItem, state === 'disabled' ? 'disabled' : 'default', 'sector');
     });
 
     const areasElements =
